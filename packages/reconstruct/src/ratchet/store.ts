@@ -61,6 +61,12 @@ export interface RatchetRecord {
   dh?: string;
   /** Free text: why a pin exists, what retires it. */
   note?: string;
+  /**
+   * Hand pins only: the stored signature is a declaration fact the hand tree owns (written to
+   * Ghidra as well). Where a tree still declares the function the old way, apply keeps the
+   * stored signature, and the header declaration with it, instead of refusing the record.
+   */
+  declaration?: 'hand';
   /** The root first, then the file-static callees whose code shape its match depends on. */
   members: StoredBody[];
 }

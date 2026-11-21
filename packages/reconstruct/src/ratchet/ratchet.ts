@@ -90,7 +90,7 @@ export function staticClosure(index: SymbolIndex, root: string, bindingsOf: (a: 
   return out;
 }
 
-export function capture(index: SymbolIndex, address: string, kind: RecordKind, evidence: string, opts: { dh?: string; note?: string; closure?: boolean; hand?: boolean } = {}): { record?: RatchetRecord; error?: string } {
+export function capture(index: SymbolIndex, address: string, kind: RecordKind, evidence: string, opts: { dh?: string; note?: string; closure?: boolean; hand?: boolean; declaration?: boolean } = {}): { record?: RatchetRecord; error?: string } {
   const root = storeBody(index, address);
   if (!root.body) return { error: root.error };
   const members: StoredBody[] = [root.body];
@@ -120,6 +120,7 @@ export function capture(index: SymbolIndex, address: string, kind: RecordKind, e
       captured: new Date().toISOString().slice(0, 10),
       ...(opts.dh ? { dh: opts.dh } : {}),
       ...(opts.note ? { note: opts.note } : {}),
+      ...(opts.hand && opts.declaration && kind === 'pin' ? { declaration: 'hand' as const } : {}),
       members,
     },
   };
@@ -316,6 +317,7 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
     // Re-spell every member whose fresh body differs (all of them under forceKeep).
     const out: Array<{ m: M; text: string; renames: string[] }> = [];
     const errors: Array<{ m: M; errors: string[] }> = [];
+    const declKept: Array<{ m: M; why: string[] }> = [];
     for (const m of ms) {
       if (m.released || (m.equal && !opts.forceKeep)) continue;
       const fresh = m.loc!;
@@ -332,7 +334,11 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
       const now = index.fnByAddr.get(m.stored.address);
       // Each stored parameter by its identity in the current signature, never its position.
       const pm = paramsNow(m.stored, params, index);
-      if ('error' in pm) { errors.push({ m, errors: [pm.error] }); continue; }
+      if ('error' in pm) {
+        if (handDeclaration(rec, m.stored)) { declKept.push({ m, why: [pm.error] }); continue; }
+        errors.push({ m, errors: [pm.error] });
+        continue;
+      }
       const retyped: string[] = [];
       const sig0 = storedSignature(m.stored);
       const sig = previous
@@ -349,7 +355,11 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
           }
         });
       }
-      if (retyped.length > 0) { errors.push({ m, errors: retyped }); continue; }
+      if (retyped.length > 0) {
+        if (handDeclaration(rec, m.stored)) { declKept.push({ m, why: retyped }); continue; }
+        errors.push({ m, errors: retyped });
+        continue;
+      }
       const r = rewriteBody(m.stored.text, m.scan!, m.bindings!, { index, scope: fresh.scope, params, paramMap: pm.map, preferred });
       if (r.text === undefined) { errors.push({ m, errors: r.errors }); continue; }
       const carried = carryStaticLocals(r.text, fresh.definition, fresh.extent.bodyStart - fresh.extent.start);
@@ -369,6 +379,21 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
       }
       for (const o of out) row(o.m.stored, 'unresolved', `not kept: ${rootName} could not be re-spelled as a whole`);
       continue;
+    }
+    for (const d of declKept) {
+      // The hand tree owns this declaration: the stored definition goes in whole, signature
+      // included, and the header declaration follows it.
+      const a = d.m.stored.address;
+      const holder = claimed.get(a);
+      if (holder) { row(d.m.stored, 'shadowed', `body already taken from record ${holder}`); continue; }
+      claimed.set(a, rec.address);
+      const loc = d.m.loc!;
+      const l = planned.get(loc.file) ?? [];
+      l.push({ start: loc.extent.start, end: loc.extent.end, text: relabel(d.m.stored.text, d.m.stored.name, index.fnByAddr.get(a)?.qname) });
+      planned.set(loc.file, l);
+      const hd = headerDeclarationEdit(index, a, d.m.stored.text);
+      if (hd) { const h = planned.get(hd.file) ?? []; h.push(hd.edit); planned.set(hd.file, h); }
+      row(d.m.stored, 'pinned', `declaration from the hand tree: ${d.why.join('; ')}`);
     }
     for (const o of out) {
       const a = o.m.stored.address;
@@ -395,7 +420,7 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
 
   const changed = new Map<string, string>();
   for (const file of new Set([...planned.keys(), ...inserts.keys()])) {
-    const text = index.texts.get(file)!;
+    const text = index.texts.get(file) ?? index.headerTexts.get(file)!;
     const edits = [...(planned.get(file) ?? []), ...(inserts.get(file) ?? [])].sort((a, b) => b.start - a.start || b.end - a.end);
     let s = text;
     for (const e of edits) s = s.slice(0, e.start) + e.text + s.slice(e.end);
@@ -432,4 +457,27 @@ export function summarize(rows: ApplyRow[]): Record<ApplyStatus, number> {
   const out = { equal: 0, kept: 0, pinned: 0, released: 0, unresolved: 0, gone: 0, shadowed: 0, stale: 0 } as Record<ApplyStatus, number>;
   for (const r of rows) out[r.status]++;
   return out;
+}
+
+/** A hand pin that owns its declaration (store.ts `declaration`), for its root body. */
+function handDeclaration(rec: RatchetRecord, stored: StoredBody): boolean {
+  return rec.declaration === 'hand' && isHandOwned(rec) && stored.address === rec.address;
+}
+
+/**
+ * The header line declaring `address` (`...; // 1.14d: address`) re-spelled with the stored
+ * definition's signature, so declaration and definition agree.
+ */
+function headerDeclarationEdit(index: SymbolIndex, address: string, definition: string): { file: string; edit: Planned } | undefined {
+  const file = index.fnByAddr.get(address)?.header;
+  const text = file ? index.headerTexts.get(file) : undefined;
+  if (!file || text === undefined) return undefined;
+  const brace = definition.indexOf('{');
+  if (brace < 0) return undefined;
+  const sig = definition.slice(0, brace).trim().replace(/^static\s+/u, '');
+  const marker = new RegExp(`^([ \\t]*)([^\\n]*?);([ \\t]*//[ \\t]*1\\.14d:[ \\t]*0*${address}\\b[^\\n]*)$`, 'mu');
+  const m = marker.exec(text);
+  if (!m) return undefined;
+  const start = m.index + m[1].length;
+  return { file, edit: { start, end: start + m[2].length, text: sig } };
 }

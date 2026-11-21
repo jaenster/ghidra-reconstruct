@@ -8,7 +8,8 @@
  *           --fresh: the regen's .ghidra-mcp/ratchet-fresh.json; releases the non-MATCH closure
  *           members whose records stay MATCH with their generated body (members.ts)
  *   apply   --tree T --store S [--in-place | --out O]      a generated tree, offline
- *   pin     --tree T --store S <addr...> [--note N]        capture hand-edited bodies, hand-owned
+ *   pin     --tree T --store S <addr...> [--note N] [--declaration]  capture hand-edited bodies, hand-owned;
+ *           --declaration: the body's signature is a declaration fact the hand tree owns
  *   own     --store S [--dry-run]                          mark every pin hand-owned (idempotent)
  *   unpin   --store S <addr...>                            not for hand-owned pins: release them
  *   release --store S <addr> --reason R                    let the generated body through
@@ -173,10 +174,13 @@ export async function main(argv: string[]): Promise<number> {
       const index = treeIndex(tree);
       const rev = revOf(tree);
       let bad = 0;
+      // `--declaration` takes no value: an address parsed as its value is an address.
+      if (typeof opts.declaration === 'string') rest.push(opts.declaration);
       for (const a of rest.map(normalizeAddress)) {
         // A capture again keeps the note it had unless a new one is given.
         const note = typeof opts.note === 'string' ? opts.note : store.get(a)?.note;
-        const c = capture(index, a, 'pin', rev, { note, closure: false, hand: true });
+        const declaration = opts.declaration !== undefined || store.get(a)?.declaration === 'hand';
+        const c = capture(index, a, 'pin', rev, { note, closure: false, hand: true, declaration });
         if (!c.record) { console.error(`pin ${a}: ${c.error}`); bad++; continue; }
         store.put(c.record);
         console.log(`pinned\t${a}\t${c.record.members[0].name}`);

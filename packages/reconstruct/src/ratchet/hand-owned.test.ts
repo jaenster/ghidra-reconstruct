@@ -248,3 +248,25 @@ describe('ratchet merge: Gate A', () => {
     }
   });
 });
+
+describe('ratchet: a hand pin that owns its declaration', () => {
+  const header = (stat: string) => HEADER.replace('int nStat); // 1.14d: 00401000', `${stat} nStat); // 1.14d: 00401000`);
+  it('keeps the stored signature and re-spells the header where the tree declares it the old way', () => {
+    const hand = index(unit(HAND, 'unsigned short'), header('unsigned short'));
+    const c = capture(hand, '00401000', 'pin', 'ev0', { closure: false, hand: true, declaration: true });
+    assert.ok(c.record, c.error);
+    assert.equal(c.record!.declaration, 'hand');
+    const old = index(unit(GENERATED));
+    const out = applyRecords(old, [c.record!]);
+    assert.equal(out.rows[0].status, 'pinned', JSON.stringify(out.rows));
+    assert.match(out.rows[0].detail, /declaration from the hand tree/u);
+    assert.ok(out.changed.get('Source/G/Unit.cpp')!.includes('int __stdcall GetLevel(struct D2UnitStrc * pUnit, unsigned short nStat) {'));
+    assert.ok(out.changed.get('Source/G/Unit.h')!.includes('int __stdcall GetLevel(struct D2UnitStrc * pUnit, unsigned short nStat); // 1.14d: 00401000'));
+  });
+
+  it('still refuses a retype under a hand pin that does not own its declaration', () => {
+    const rec = handPin(index(unit(HAND, 'unsigned short'), header('unsigned short')));
+    const out = applyRecords(index(unit(GENERATED)), [rec]);
+    assert.equal(out.rows[0].status, 'unresolved');
+  });
+});

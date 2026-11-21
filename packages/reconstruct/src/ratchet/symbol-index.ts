@@ -123,6 +123,8 @@ export class SymbolIndex {
   readonly extents = new Map<string, { file: string; extent: FunctionExtent }>();
   /** The text of every file definitions were read from. */
   readonly texts = new Map<string, string>();
+  /** Header texts, for edits to a declaration (ratchet.ts, a hand pin that owns its declaration). */
+  readonly headerTexts = new Map<string, string>();
 
   static build(tree: TreeSource, onlyFiles?: (rel: string) => boolean): SymbolIndex {
     const ix = new SymbolIndex();
@@ -218,6 +220,7 @@ export class SymbolIndex {
   }
 
   private addHeader(file: string, text: string): void {
+    this.headerTexts.set(file, text);
     const h = scanHeader(text);
     if (!h) return;
     for (const d of h.decls) {
