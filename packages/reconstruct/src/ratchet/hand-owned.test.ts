@@ -264,6 +264,17 @@ describe('ratchet: a hand pin that owns its declaration', () => {
     assert.ok(out.changed.get('Source/G/Unit.h')!.includes('int __stdcall GetLevel(struct D2UnitStrc * pUnit, unsigned short nStat); // 1.14d: 00401000'));
   });
 
+  it('keeps the stored body where the hand tree retyped a field ahead of the tree', () => {
+    const handHeader = HEADER.replace('/* 0x04 */ int nClassId;', '/* 0x04 */ unsigned char nClassId;');
+    const c = capture(index(unit(HAND), handHeader), '00401000', 'pin', 'ev0', { closure: false, hand: true, declaration: true });
+    assert.ok(c.record, c.error);
+    const out = applyRecords(index(unit(GENERATED)), [c.record!]);
+    assert.equal(out.rows[0].status, 'pinned', JSON.stringify(out.rows));
+    assert.match(out.rows[0].detail, /declaration from the hand tree: field D2UnitStrc::nClassId retyped/u);
+    const plain = capture(index(unit(HAND), handHeader), '00401000', 'pin', 'ev0', { closure: false, hand: true });
+    assert.equal(applyRecords(index(unit(GENERATED)), [plain.record!]).rows[0].status, 'unresolved');
+  });
+
   it('still refuses a retype under a hand pin that does not own its declaration', () => {
     const rec = handPin(index(unit(HAND, 'unsigned short'), header('unsigned short')));
     const out = applyRecords(index(unit(GENERATED)), [rec]);

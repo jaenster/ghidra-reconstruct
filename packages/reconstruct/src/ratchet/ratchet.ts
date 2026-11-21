@@ -361,7 +361,13 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
         continue;
       }
       const r = rewriteBody(m.stored.text, m.scan!, m.bindings!, { index, scope: fresh.scope, params, paramMap: pm.map, preferred });
-      if (r.text === undefined) { errors.push({ m, errors: r.errors }); continue; }
+      if (r.text === undefined) {
+        // A callee, field or global the hand tree retyped ahead of this tree: the hand tree owns
+        // those declarations too, so the stored body goes in whole as it does for its own signature.
+        if (handDeclaration(rec, m.stored)) { declKept.push({ m, why: r.errors }); continue; }
+        errors.push({ m, errors: r.errors });
+        continue;
+      }
       const carried = carryStaticLocals(r.text, fresh.definition, fresh.extent.bodyStart - fresh.extent.start);
       if (carried.text === undefined) { errors.push({ m, errors: [carried.error!] }); continue; }
       out.push({ m, text: relabel(carried.text, m.stored.name, now?.qname), renames: r.renames });
@@ -459,9 +465,10 @@ export function summarize(rows: ApplyRow[]): Record<ApplyStatus, number> {
   return out;
 }
 
-/** A hand pin that owns its declaration (store.ts `declaration`), for its root body. */
-function handDeclaration(rec: RatchetRecord, stored: StoredBody): boolean {
-  return rec.declaration === 'hand' && isHandOwned(rec) && stored.address === rec.address;
+/** A hand pin that owns its declarations (store.ts `declaration`), for its root body. */
+function handDeclaration(rec: RatchetRecord, _stored: StoredBody): boolean {
+  // Every body of the record: the members were captured against the same hand-owned headers.
+  return rec.declaration === 'hand' && isHandOwned(rec);
 }
 
 /**
