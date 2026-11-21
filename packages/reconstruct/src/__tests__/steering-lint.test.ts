@@ -360,6 +360,23 @@ describe('steering lint: tree mode', () => {
     }
   });
 
+  it('does not count an inlining spelling a steer-ok comment covers', () => {
+    const root = mkdtempSync(join(tmpdir(), 'steer-'));
+    try {
+      const files: Record<string, string> = {
+        'src/a.cpp': '// steer-ok: generated-form FlagBit getter\nstatic D2_FORCEINLINE unsigned F(int* p) { return *p & 1; }\n'
+          + 'static D2_FORCEINLINE unsigned G(int* p) { return *p & 2; } // steer-ok: reviewed\n'
+          + 'static D2_FORCEINLINE unsigned H(int* p) { return *p & 4; }\n// steer-ok:\nD2_NOINLINE void k() {}\n',
+      };
+      for (const [p, t] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), t); }
+      const c = countTree(root, Object.keys(files), vocabulary());
+      assert.strictEqual(c.forceinline.total, 1);
+      assert.strictEqual(c.noinline.total, 1, 'a steer-ok with no reason exempts nothing');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('lints every pin, keys findings by content, and judges them against the baseline', () => {
     const root = mkdtempSync(join(tmpdir(), 'steer-'));
     try {

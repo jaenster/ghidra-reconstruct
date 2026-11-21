@@ -96,11 +96,19 @@ export function countTree(root: string, paths: string[], vocab: Vocabulary): Rec
     // The header that defines the spellings (the macros, the platform shims) is not a use of them.
     if (vocab.isDefinitionHeader(p)) continue;
     const text = readFileSync(join(root, p), 'utf8');
-    const { tokens, directives } = lexBody(text);
+    const { tokens, comments, directives } = lexBody(text);
+    // An inlining spelling with a `// steer-ok: <reason>` after it on its line, or alone on the
+    // line above, is a reviewed use (as in the pin check), not steering debt.
+    const ok = new Set<number>();
+    const codeLines = new Set(tokens.map(t => t.line));
+    for (const c of comments) {
+      const reason = c.text.replace(/^\/\/|^\/\*|\*\/$/gu, '').trim();
+      if (reason.startsWith('steer-ok:') && reason.slice('steer-ok:'.length).trim()) ok.add(codeLines.has(c.line) ? c.line : c.line + 1);
+    }
     let vol = 0;
     for (const t of tokens) {
-      if (noinline.has(t.text)) bump('noinline', p);
-      else if (forceinline.has(t.text)) bump('forceinline', p);
+      if (noinline.has(t.text)) { if (!ok.has(t.line)) bump('noinline', p); }
+      else if (forceinline.has(t.text)) { if (!ok.has(t.line)) bump('forceinline', p); }
       else if (t.text === 'volatile') vol++;
       else if (ASM_SPELLINGS.includes(t.text)) bump('inline-asm', p);
       else if (t.text === 'register') bump('register-keyword', p);
