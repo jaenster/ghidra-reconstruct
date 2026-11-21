@@ -335,3 +335,39 @@ static int32_t __fastcall SKILLS_CastSkillClient(${sig}) {
     assert.strictEqual(r.changed, false);
   });
 });
+
+// 004535f0 UI_SetButtonKeyBinding (deploy 1188): the hand tree declares nCmdCategory (EBX)
+// before nCommandId (EDI) while the source map still lists them in the generated order.
+describe('ratchet: a hand-owned declaration re-orders its parameters over the same storage', () => {
+  const unit = (sig: string, call: string) => `namespace Ui {
+
+// 1.14d: 004535f0
+static void __stdcall SetKey(${sig}) {
+    Use(${call});
+}
+
+} // namespace Ui
+`;
+  const MAP: MappedParams[] = [{ address: '004535f0', paramStorage: [['pSet', 'Stack[0x4]:4'], ['nCommandId', 'EDI:4'], ['nCmdCategory', 'EBX:4']] }];
+  const HAND = unit('int * pSet, int nCmdCategory, int nCommandId', 'nCmdCategory, nCommandId');
+  const GEN = unit('int * pSet, int nCommandId, int nCmdCategory', 'nCmdCategory, nCommandId');
+
+  it('takes each storage by its name when the map lists the same names in another order', () => {
+    const ix = tree({ 'Source/Ui/Ui.cpp': HAND }, MAP);
+    assert.deepStrictEqual(ix.fnByAddr.get('004535f0')?.storage, ['Stack[0x4]:4', 'EBX:4', 'EDI:4']);
+    const rec = record(ix, '004535f0');
+    assert.deepStrictEqual(rec.members[0].paramStorage, ['Stack[0x4]:4', 'EBX:4', 'EDI:4']);
+  });
+
+  it('resolves the record against a tree that still has the generated order', () => {
+    const rec = record(tree({ 'Source/Ui/Ui.cpp': HAND }, MAP), '004535f0');
+    const now = tree({ 'Source/Ui/Ui.cpp': GEN }, MAP);
+    const out = applyRecords(now, [rec]);
+    assert.notStrictEqual(out.rows[0].status, 'unresolved', JSON.stringify(out.rows));
+  });
+
+  it('gives no storage when the names differ, not just their order', () => {
+    const ix = tree({ 'Source/Ui/Ui.cpp': unit('int * pSet, int nCategory, int nCommandId', 'nCategory, nCommandId') }, MAP);
+    assert.strictEqual(ix.fnByAddr.get('004535f0')?.storage, undefined);
+  });
+});

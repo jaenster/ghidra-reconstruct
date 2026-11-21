@@ -154,16 +154,25 @@ export class SymbolIndex {
 
   /**
    * Attach the parameter storage the source maps carry. A function gets it only when the
-   * map's parameter names are exactly the ones its emitted signature has, so a storage list
-   * never lands on parameters it was not written for.
+   * map's parameter names are the ones its emitted signature has, so a storage list never
+   * lands on parameters it was not written for. The names may come in another order: a
+   * hand-owned declaration that re-orders the same parameters over unchanged storage (a
+   * declaration fact kept in the tree, 004535f0 in 1188) takes each storage by its name.
    */
   addParamStorage(functions: Iterable<MappedParams>): void {
     for (const f of functions) {
       if (!f.paramStorage || !f.address) continue;
       const info = this.fnByAddr.get(f.address.toLowerCase().replace(/^0x/u, '').padStart(8, '0'));
       if (!info?.params || info.params.length !== f.paramStorage.length) continue;
-      if (!f.paramStorage.every(([n], k) => n === info.params![k])) continue;
-      info.storage = f.paramStorage.map(([, st]) => st);
+      if (f.paramStorage.every(([n], k) => n === info.params![k])) {
+        info.storage = f.paramStorage.map(([, st]) => st);
+        continue;
+      }
+      const byName = new Map(f.paramStorage.map(([n, st]) => [n, st] as const));
+      const names = info.params;
+      if (byName.size !== names.length || new Set(names).size !== names.length) continue;
+      if (!names.every(n => n && byName.has(n))) continue;
+      info.storage = names.map(n => byName.get(n)!);
     }
   }
 
