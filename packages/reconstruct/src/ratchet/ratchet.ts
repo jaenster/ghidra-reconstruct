@@ -368,7 +368,7 @@ export function applyRecords(index: SymbolIndex, records: RatchetRecord[], opts:
         errors.push({ m, errors: r.errors });
         continue;
       }
-      const carried = carryStaticLocals(r.text, fresh.definition, fresh.extent.bodyStart - fresh.extent.start);
+      const carried = carryStaticLocals(r.text, fresh.definition, fresh.extent.bodyStart - fresh.extent.start, { handOwned: isHandOwned(rec) });
       if (carried.text === undefined) { errors.push({ m, errors: [carried.error!] }); continue; }
       out.push({ m, text: relabel(carried.text, m.stored.name, now?.qname), renames: r.renames });
     }

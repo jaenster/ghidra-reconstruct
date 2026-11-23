@@ -135,8 +135,13 @@ function renameIdentifiers(text: string, renames: Map<string, string>): string |
  * A static the stored body declares and the fresh one declares under another name - the
  * same declaration in the same place, the name aside (gnGfxCofCacheFlags, now gnGfxMemory,
  * in GFX_GetGfxMemory 0046f980) - is the same datum renamed: the kept body takes the name.
+ *
+ * A hand-owned body (`handOwned`) owns its statics as it owns its text: one the fresh
+ * definition does not declare yet stays (DRLGPATH_ClearPathPosition 0064fc20, whose POINT the
+ * hand tree declares function-local before a regen emits it). A stored body that is not
+ * hand-owned is refused for it instead.
  */
-export function carryStaticLocals(kept: string, fresh: string, freshBodyStart: number): { text?: string; error?: string } {
+export function carryStaticLocals(kept: string, fresh: string, freshBodyStart: number, opts: { handOwned?: boolean } = {}): { text?: string; error?: string } {
   let sb = staticBlock(kept, 0);
   const fb = staticBlock(fresh, freshBodyStart);
   const now = new Set(fb?.names ?? []);
@@ -159,7 +164,7 @@ export function carryStaticLocals(kept: string, fresh: string, freshBodyStart: n
   }
   const stored = sb?.names ?? [];
   const gone = stored.filter(n => !now.has(n));
-  if (gone.length > 0) return { error: `the stored body declares static ${gone.join(', ')}, which the function no longer owns` };
+  if (gone.length > 0 && !opts.handOwned) return { error: `the stored body declares static ${gone.join(', ')}, which the function no longer owns` };
   const missing = [...now].filter(n => !stored.includes(n));
   if (missing.length === 0 || !fb) return { text: kept };
   // Only what the stored body names: a static the fresh body declares for a reference

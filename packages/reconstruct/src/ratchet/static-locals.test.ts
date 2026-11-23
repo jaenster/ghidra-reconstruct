@@ -107,6 +107,48 @@ int __stdcall Apply(int nCode) {
     assert.match(r.error!, /declares static gnCount/u);
   });
 
+  it('keeps the static of a hand-owned body the function does not declare yet', () => {
+    const kept = '{\n    // Static local variables (originally global data)\n    static int gnCount = 1; D2_STATIC_GUARD(gnCount, "F::gnCount");\n\n    return gnCount;\n}';
+    const fresh = 'int F() {\n    return gnCount + 0;\n}';
+    assert.strictEqual(carryStaticLocals(kept, fresh, fresh.indexOf('{'), { handOwned: true }).text, kept);
+  });
+
+  // DRLGPATH_ClearPathPosition 0064fc20 (deploy 1203): the hand tree declares its POINT
+  // function-local; source/regen still reads two file-scope globals.
+  it('applies a hand pin whose body declares a static the fresh function lacks', () => {
+    const v1 = `#include "Unit.h"
+namespace Game::Items {
+
+// 1.14d: 0065fd70
+int __stdcall Apply(int nCode) {
+    // Static local variables (originally global data)
+    static int gnCount = 0x25; D2_STATIC_GUARD(gnCount, "Game::Items::Apply::gnCount");
+
+    return nCode < gnCount;
+}
+
+} // namespace Game::Items
+`;
+    const rec = capture(tree(HEADER, v1), '0065fd70', 'pin', 'ev0', { closure: false, hand: true }).record!;
+    const v2 = `#include "Unit.h"
+int gnCountGlobal = 0x25;
+namespace Game::Items {
+
+// 1.14d: 0065fd70
+int __stdcall Apply(int nCode) {
+    return nCode < gnCountGlobal;
+}
+
+} // namespace Game::Items
+`;
+    const now = tree(HEADER, v2);
+    const out = applyRecords(now, [rec]);
+    assert.notStrictEqual(row(out.rows, '0065fd70').status, 'unresolved');
+    const kept = body(now, out, '0065fd70');
+    assert.ok(kept.includes('static int gnCount = 0x25;'), kept);
+    assert.ok(kept.includes('return nCode < gnCount;'), kept);
+  });
+
   it('places a block in a stored body that had none', () => {
     const kept = '{\n    return gaTable[0];\n}';
     const fresh = 'int F() {\n    // Static local variables (originally global data)\n    static int gaTable[1] = { 7 }; D2_STATIC_GUARD(gaTable, "F::gaTable");\n\n    return gaTable[0] + 0;\n}';
