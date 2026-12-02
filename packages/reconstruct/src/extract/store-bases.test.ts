@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { parseStoreBaseRow, printsMemberAddress } from './store-bases.js';
+import { parseStoreBaseRow, printsLinkStep, printsMemberAddress } from './store-bases.js';
 import { parseFunctionFacts, selectFacts } from './function-facts.js';
 
 describe('store-bases row', () => {
@@ -12,6 +12,22 @@ describe('store-bases row', () => {
         [26, [{ ord: 0, kind: 's', reg: 'EDX', disp: 4 }, { ord: 1, kind: 's', reg: 'EAX', disp: -8 }]],
       ],
     });
+  });
+
+  // DRLGROOMEX_FreeDrlgRoomTile 0066b4f0: `mov esi, [esi + 4]`, the cursor stepped through itself.
+  it('parses a load of a register off itself', () => {
+    assert.deepStrictEqual(parseStoreBaseRow('12\t7:0.r.ESI.4'), {
+      lineCount: 12, lines: [[7, [{ ord: 0, kind: 'r', reg: 'ESI', disp: 4 }]]],
+    });
+    assert.strictEqual(parseStoreBaseRow('12\t7:0.r.ESI'), null);
+  });
+
+  it('reads a list walk that saves the next link and steps to it', () => {
+    assert.ok(printsLinkStep('  while (p != 0) {\n    pNext = p->pNext;\n    Free(p);\n    p = pNext;\n  }\n'));
+    assert.ok(!printsLinkStep('  pNext = p->pNext;\n  Free(p);\n'));
+    const text = 'void f(T *p) {\n  while (p != 0) {\n    n = p->next;\n    g(p);\n    p = n;\n  }\n}\n';
+    const out = parseFunctionFacts('F\t0066b4f0\tself\t1f\t10\t1\nW\t0066b4f0\t8\t3:0.r.ESI.4\nD\t\n');
+    assert.deepStrictEqual(selectFacts(text, '0066b4f0', out.rows.get('0066b4f0')!, false).storeBases?.lines, [[3, [{ ord: 0, kind: 'r', reg: 'ESI', disp: 4 }]]]);
   });
 
   it('rejects a malformed or empty row', () => {

@@ -42,10 +42,13 @@ import { Expr } from '../../../ast/factory.js';
 import type { TransformPlugin, PluginOptions } from '../types.js';
 import { placed, type AccessOrderEvidence } from './access-order-evidence.js';
 
-/** One `=` of a line: a MOV to memory off `reg` + `disp` (`s`), or an LEA into `reg` (`l`). */
+/**
+ * One `=` of a line: a MOV to memory off `reg` + `disp` (`s`), an LEA into `reg` (`l`), or a
+ * load of `reg` off itself + `disp` (`r`).
+ */
 export interface StoreBaseFact {
   ord: number;
-  kind: 's' | 'l';
+  kind: 's' | 'l' | 'r';
   reg: string;
   disp: number;
 }

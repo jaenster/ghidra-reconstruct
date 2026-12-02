@@ -4210,6 +4210,12 @@ function transformDecompiledCode(
       ? storeBaseLines(enclosing?.storeBases, decompiled, funcBodyMatch.index + funcBodyMatch[0].indexOf('{'), body, preprocessedBody, wrapperPrefix)
       : undefined;
     if (storeBases) {
+      // A list walk whose cursor the original reloads through itself steps first (step-first-walk.ts).
+      perPluginOptions['step-first-walk'] = {
+        storeBases,
+        onSite: (e: { cursor: string; node: string }) =>
+          console.warn(`[step-first-walk] ${funcAddress ?? '???'} ${funcName ?? '<unknown>'}: ${e.cursor} steps before ${e.node}`),
+      };
       perPluginOptions['held-address-member'] = {
         storeBases,
         accessOrder,

@@ -539,6 +539,11 @@ export {
 } from './builtins/held-address-member.js';
 
 export {
+  stepFirstWalkPlugin,
+  type StepFirstWalkOptions,
+} from './builtins/step-first-walk.js';
+
+export {
   accumulateSumPlugin,
   type AccumulateSumOptions,
 } from './builtins/accumulate-sum.js';
@@ -1067,6 +1072,7 @@ import { compareValueFormPlugin } from './builtins/compare-value-form.js';
 import { registerStoreSelectPlugin } from './builtins/register-store-select.js';
 import { linkNextSelectPlugin } from './builtins/link-next-select.js';
 import { heldAddressMemberPlugin } from './builtins/held-address-member.js';
+import { stepFirstWalkPlugin } from './builtins/step-first-walk.js';
 import { recordGetterGuardPlugin } from './builtins/record-getter-guard.js';
 import { recordGetterSplitPlugin } from './builtins/record-getter-split.js';
 import { getterTwinPlugin } from './builtins/getter-twin.js';
@@ -1383,6 +1389,7 @@ export const allBuiltinPlugins: TransformPlugin[] = [
   registerStoreSelectPlugin,  // Matching: two stores of one lvalue whose constant the original stores from a register become a select (priority 989.992)
   linkNextSelectPlugin,       // Matching: a loop-leaving sign test of a list link becomes the inlined next-node select and a null test (priority 989.993)
   heldAddressMemberPlugin,    // Matching: a member of the link an inlined TSLink member runs on is addressed through the local holding it (priority 989.994)
+  stepFirstWalkPlugin,        // Matching: a list walk whose cursor the original reloads through itself steps first and frees a copy (priority 989.9945)
   paramCheckBlockPlugin,      // Matching: a Storm parameter check compiled as one neg/sbb mask chain -> a D2_CHECKS block (priority 980)
   inlinedCallRestorePlugin,   // Matching: a call where the decompiler printed an inlined helper's body (priority 0.5)
   gotoCrossesInitPlugin,      // Late: split T x=e; → T x; x=e; for goto-crossed locals (priority 700)

@@ -57,7 +57,7 @@ import { TRUNCATING_ROUNDS_JAVA, printsRound, parseTruncatingRoundRow } from './
 import { REGISTER_STORES_JAVA, printsConstantStore, parseRegisterStoreRow } from './register-stores.js';
 import { ROTATE_SITES_DECL_JAVA, ROTATE_SITES_LINE_JAVA, printsShiftPair, parseRotateSiteRow } from './rotate-sites.js';
 import { ARITH_SITES_DECL_JAVA, ARITH_SITES_LINE_DECL_JAVA, ARITH_SITES_TOKEN_JAVA, ARITH_SITES_LINE_JAVA, printsArithSite, parseArithSiteRow } from './arith-sites.js';
-import { STORE_BASES_DECL_JAVA, STORE_BASES_LINE_DECL_JAVA, STORE_BASES_TOKEN_JAVA, STORE_BASES_LINE_JAVA, printsMemberAddress, parseStoreBaseRow } from './store-bases.js';
+import { STORE_BASES_DECL_JAVA, STORE_BASES_LINE_DECL_JAVA, STORE_BASES_TOKEN_JAVA, STORE_BASES_LINE_JAVA, printsMemberAddress, printsLinkStep, parseStoreBaseRow } from './store-bases.js';
 import { CALL_DIVIDES_DECL_JAVA, CALL_DIVIDES_LINE_DECL_JAVA, CALL_DIVIDES_TOKEN_JAVA, CALL_DIVIDES_LINE_JAVA, printsHalvedValue, parseCallDivideRow } from './call-divides.js';
 import { SHADOWED_GLOBALS_DECL_JAVA, SHADOWED_GLOBALS_LINE_DECL_JAVA, SHADOWED_GLOBALS_TOKEN_JAVA, SHADOWED_GLOBALS_LINE_JAVA, parseShadowedGlobalRow } from './shadowed-globals.js';
 import { labelsOf, labelFlowItems, labelFlowScript, parseLabelFlow, LABEL_FLOW_SCRIPT } from './label-flow.js';
@@ -508,7 +508,7 @@ println(sb.toString());
  */
 export const FACT_SCRIPT_VERSION = createHash('sha1')
   .update(FUNCTION_FACTS_SCRIPT).update(LABEL_FLOW_SCRIPT).update(functionStampsScript([], []))
-  .update('facts-21')
+  .update('facts-22')
   .digest('hex').slice(0, 16);
 
 export function functionFactsScript(batch: string[], threads = 8, timeout = 60): string {
@@ -724,7 +724,7 @@ export function selectFacts(text: string, entry: string, row: FunctionFactRow, c
     const p = parseArithSiteRow(row.arithRow);
     if (p) facts.arithSites = p;
   }
-  if (printsMemberAddress(text) && row.baseRow) {
+  if ((printsMemberAddress(text) || printsLinkStep(text)) && row.baseRow) {
     const w = parseStoreBaseRow(row.baseRow);
     if (w) facts.storeBases = w;
   }

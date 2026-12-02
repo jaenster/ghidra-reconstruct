@@ -10,12 +10,20 @@
  * function stores another member of the same object off the outer one (`mov [eax + 8], edx`,
  * the final `m_next`). Which spelling each store needs is in the store's instruction only.
  *
+ * A list walk loads the next link either into another register, keeping the node where it
+ * was (`mov esi, [ecx + 8]`, the source saved the next link: FreePlayerList 004dc2b0), or into
+ * the very register that addressed it (`mov esi, [esi + 4]` after `mov edx, esi`, the source
+ * stepped the cursor and freed a copy: DRLGROOMEX_FreeDrlgRoomTile 0066b4f0). The decompiler
+ * prints both `pNext = p->pNext;`; the load's registers tell them apart.
+ *
  * The walk is over the line's `=` tokens, numbered in print order as access-order.ts numbers
  * them. A token is recorded when its op is a STORE whose instruction is a MOV to memory
- * addressed off one register (`s`, that register and the displacement), or when its
- * instruction is an LEA (`l`, the LEA's destination register). The row is
+ * addressed off one register (`s`, that register and the displacement), when its
+ * instruction is an LEA (`l`, the LEA's destination register), or when its op is a LOAD whose
+ * instruction is a MOV into a register addressed off that same register alone (`r`, the
+ * register and the displacement). The row is
  *
- *   lineCount \t line:ord.s.REG.disp|ord.l.REG;line:...
+ *   lineCount \t line:ord.s.REG.disp|ord.l.REG|ord.r.REG.disp;line:...
  *
  * with disp in signed hex. Lines are the lines of the snapshot's decompile text
  * (`DecompilerUtils.toLines`); `lineCount` lets the consumer reject another text.
@@ -28,11 +36,11 @@
 export interface StoreBase {
   /** Index of the `=` among the line's `=` tokens. */
   ord: number;
-  /** `s`: a MOV to memory off `reg` + `disp`; `l`: an LEA into `reg`. */
-  kind: 's' | 'l';
+  /** `s`: a MOV to memory off `reg` + `disp`; `l`: an LEA into `reg`; `r`: a load of `reg` off itself + `disp`. */
+  kind: 's' | 'l' | 'r';
   /** The 32-bit register's name, upper case. */
   reg: string;
-  /** For `s`, the memory operand's displacement; 0 for `l`. */
+  /** For `s` and `r`, the memory operand's displacement; 0 for `l`. */
   disp: number;
 }
 
@@ -76,6 +84,20 @@ export const STORE_BASES_TOKEN_JAVA = `
                     }
                   } else if (wm.equals("LEA") && wi.getRegister(0) != null && wi.getRegister(0).getBitLength() == 32) {
                     wone.append(wone.length() > 0 ? "|" : "").append(word).append(".l.").append(wi.getRegister(0).getName());
+                  } else if (wop.getOpcode() == ghidra.program.model.pcode.PcodeOp.LOAD && wm.equals("MOV")
+                      && wi.getRegister(0) != null && wi.getRegister(0).getBitLength() == 32
+                      && !ghidra.program.model.lang.OperandType.isRegister(wi.getOperandType(1))) {
+                    ghidra.program.model.lang.Register wr = null;
+                    int wn = 0;
+                    long wd = 0;
+                    for (Object wx : wi.getOpObjects(1)) {
+                      if (wx instanceof ghidra.program.model.lang.Register) { wr = (ghidra.program.model.lang.Register) wx; wn++; }
+                      else if (wx instanceof ghidra.program.model.scalar.Scalar) wd = ((ghidra.program.model.scalar.Scalar) wx).getSignedValue();
+                    }
+                    if (wn == 1 && wr.equals(wi.getRegister(0))) {
+                      wone.append(wone.length() > 0 ? "|" : "").append(word).append(".r.").append(wr.getName()).append('.')
+                        .append(wd < 0 ? "-" + Long.toHexString(-wd) : Long.toHexString(wd));
+                    }
                   }
                 }
               }
@@ -91,6 +113,14 @@ export function printsMemberAddress(decompiled: string): boolean {
   return /=\s*(?:\([\w\s*<>,:]+\)\s*)?&\(?\w+(?:->|\.)/.test(decompiled);
 }
 
+/**
+ * Whether a decompile prints a list walk that saves the next link and steps to it:
+ * `n = p->f;` and, after it, `p = n;`.
+ */
+export function printsLinkStep(decompiled: string): boolean {
+  return /\b(\w+) = (\w+)->\w+;[\s\S]*?\b\2 = \1;/.test(decompiled);
+}
+
 /** A `W` row's fields after the entry, parsed; null when malformed or empty. */
 export function parseStoreBaseRow(row: string): StoreBaseFacts | null {
   const c = row.replace(/\r$/, '').split('\t');
@@ -101,12 +131,12 @@ export function parseStoreBaseRow(row: string): StoreBaseFacts | null {
     if (!m) return null;
     const sites: StoreBase[] = [];
     for (const s of m[2].split('|')) {
-      const r = /^(\d+)\.(?:s\.([A-Z]{2,3})\.(-?[0-9a-f]+)|l\.([A-Z]{2,3}))$/.exec(s);
+      const r = /^(\d+)\.(?:([sr])\.([A-Z]{2,3})\.(-?[0-9a-f]+)|l\.([A-Z]{2,3}))$/.exec(s);
       if (!r) return null;
       if (r[2]) {
-        const d = r[3].startsWith('-') ? -Number.parseInt(r[3].slice(1), 16) : Number.parseInt(r[3], 16);
-        sites.push({ ord: Number(r[1]), kind: 's', reg: r[2], disp: d });
-      } else sites.push({ ord: Number(r[1]), kind: 'l', reg: r[4], disp: 0 });
+        const d = r[4].startsWith('-') ? -Number.parseInt(r[4].slice(1), 16) : Number.parseInt(r[4], 16);
+        sites.push({ ord: Number(r[1]), kind: r[2] as 's' | 'r', reg: r[3], disp: d });
+      } else sites.push({ ord: Number(r[1]), kind: 'l', reg: r[5], disp: 0 });
     }
     lines.push([Number(m[1]), sites]);
   }
