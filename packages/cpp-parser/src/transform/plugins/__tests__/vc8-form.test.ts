@@ -207,6 +207,36 @@ describe('vc8-form: fold', () => {
     assert.ok(sites[0].applied, sites[0].why);
     assert.strictEqual(out, 'void f(Unit* pUnit, Unit* pOther) { g(pUnit); pOther = pUnit; h(pOther); }');
   });
+  // DRLGMAZE_GenerateBarracksLayout 00673120: the loop body's bare `T* p;` is no read of
+  // the last iteration's value, so the address folds and the add lands in place.
+  it('folds in a loop whose body declares the local bare', () => {
+    const { out, sites } = run([
+      'void f(S* a, int n) {',
+      '  while (n) {',
+      '    int* p;',
+      '    p = &a->y;',
+      '    *p += n;',
+      '    n--;',
+      '  }',
+      '}',
+    ], 'fold(p)');
+    assert.ok(sites[0].applied, sites[0].why);
+    assert.strictEqual(out, 'void f(S* a, int n) { while (n) { a->y += n; n--; } }');
+  });
+  it('refuses in a loop that reads the last iteration\'s value', () => {
+    const { sites } = run([
+      'void f(S* a, int n) {',
+      '  int* p;',
+      '  while (n) {',
+      '    g(p);',
+      '    p = &a->y;',
+      '    *p += n;',
+      '    n--;',
+      '  }',
+      '}',
+    ], 'fold(p)');
+    assert.strictEqual(sites[0].applied, false);
+  });
   it('refuses when a name the value reads changes before the use', () => {
     const { sites } = run(['void f(int b) {', '  int t = b;', '  b = 2;', '  g(t);', '}'], 'fold(t)');
     assert.strictEqual(sites[0].applied, false);

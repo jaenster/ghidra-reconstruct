@@ -1083,6 +1083,12 @@ function declOf(s: Statement): VariableDecl | undefined {
   return d.length === 1 && d[0].kind === NodeKind.VariableDecl ? (d[0] as VariableDecl) : undefined;
 }
 
+/** Whether s declares v with no initializer (`T v;`), which reads nothing. */
+function isBareDeclOf(s: Statement, v: string): boolean {
+  const d = declOf(s);
+  return !!d && d.name.name === v && !d.initializer;
+}
+
 /** What a statement stores to, as printed: the store's left side, or the declared name. */
 function targetOf(s: Statement): string | undefined {
   const st = storeOf(s);
@@ -1511,7 +1517,8 @@ function blockReadsAfter(fn: FunctionDecl, b: CompoundStmt, v: string, from?: nu
       else {
         const l = p as unknown as { condition?: ASTNode | null; increment?: ASTNode | null; init?: ASTNode | null };
         if ((l.condition && mentions(l.condition, v)) || (l.increment && mentions(l.increment, v))) return true;
-        if (before.some(s => mentions(s, v))) return true;
+        // A bare declaration of v starts a new life; it reads nothing from the last iteration.
+        if (before.some(s => mentions(s, v) && !isBareDeclOf(s, v))) return true;
       }
     }
     cur = p;
