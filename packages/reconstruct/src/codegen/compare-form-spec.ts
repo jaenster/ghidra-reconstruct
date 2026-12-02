@@ -17,6 +17,7 @@
  *   X >= k               >             k-1        X > k-1
  *   X == 0 / X != 0      cc in {be,a}  0          X <= 0 / X > 0, an unsigned compare
  *   X == 0 / X != 0      cc in {b,ae}  1          X < 1 / X >= 1, an unsigned compare
+ *   X == 0 / X != 0      cc in {le,g}  0          X <= 0 / X > 0, a signed 32-bit X only
  *   P rel Q              rel                      unchanged
  *   P rel Q              MIR(rel)                 Q MIR(rel) P
  *
@@ -44,6 +45,8 @@ const RELATION: Record<string, string> = {
 };
 const SIGNED_CC = new Set(['L', 'NGE', 'GE', 'NL', 'LE', 'NG', 'G', 'NLE']);
 const UNSIGNED_CC = new Set(['B', 'C', 'NAE', 'AE', 'NB', 'NC', 'BE', 'NA', 'A', 'NBE']);
+/** The signed condition codes of `X <= 0` / `X > 0`. */
+const SIGNED_ZERO_CC = new Set(['LE', 'NG', 'G', 'NLE']);
 const NEGATE: Record<string, string> = { '==': '!=', '!=': '==', '<': '>=', '>=': '<', '<=': '>', '>': '<=' };
 export const MIRROR: Record<string, string> = { '==': '==', '!=': '!=', '<': '>', '>': '<', '<=': '>=', '>=': '<=' };
 
@@ -162,6 +165,13 @@ export function compareFormDecision(site: CompareSite): CompareFormOutcome {
     if (k0 === 0n && b0 === 0n && (cc === 'BE' || cc === 'NA' || cc === 'A' || cc === 'NBE')) {
       return { decision: { ...base, op: rel === '==' ? '<=' : '>', swap, delta: 0, k, unsigned: true } };
     }
+    // `TEST r,r; JLE/JG` (or `CMP X,0`): VC8 branches signed only on an ordered source
+    // compare, so the source was `X <= 0` / `X > 0`, which Ghidra printed as an equality
+    // where it proved X non-negative (OBJECT_DispatchShrineServerActivate 004bd5c0). Only at
+    // 32 bits: a narrow operand compiles to `test cl,cl; jbe` whatever the source says.
+    if (k0 === 0n && b0 === 0n && w === 4 && SIGNED_ZERO_CC.has(cc)) {
+      return { decision: { ...base, op: rel === '==' ? '<=' : '>', swap, delta: 0, k, signedZero: true } };
+    }
     // `CMP X,1; JB/JAE`: an unsigned X is below 1 exactly when it is 0. A signed JL/JGE
     // against 1 also takes the negatives, so it is not this equality and gets no decision.
     if (k0 === 0n && b0 === 1n && UNSIGNED_CC.has(cc) && (ccRel === '<' || ccRel === '>=')) {
@@ -247,6 +257,10 @@ function heldZeroEquality(site: CompareSite, cc: string, base: Omit<CompareFormD
   const k = Number(site.k! & 0xffffffffn);
   if (inDomain(site.k!, site.width, false) === 0n && (cc === 'BE' || cc === 'NA' || cc === 'A' || cc === 'NBE')) {
     return { decision: { ...base, op: rel === '==' ? '<=' : '>', swap, delta: 0, k, unsigned: true } };
+  }
+  // `CMP dword ptr [EBP-8],EBX; JLE` against the zero register: the signed zero test.
+  if (inDomain(site.k!, site.width, false) === 0n && site.width === 4 && SIGNED_ZERO_CC.has(cc)) {
+    return { decision: { ...base, op: rel === '==' ? '<=' : '>', swap, delta: 0, k, signedZero: true } };
   }
   return { reason: `${rel} ${site.k} against a register read by J${cc}` };
 }

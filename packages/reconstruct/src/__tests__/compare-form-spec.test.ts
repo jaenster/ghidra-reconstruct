@@ -259,6 +259,26 @@ describe('compare-form derivation', () => {
     assert.strictEqual(decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', k: 1n, bKind: 'r', user: 'JBE' })), null);
   });
 
+  it('X == 0 / X != 0 under TEST X,X; JLE/JG become the signed zero test X <= 0 / X > 0', () => {
+    // OBJECT_DispatchShrineServerActivate 004bd5c0: TEST ESI,ESI; JLE, printed `nShrineCode != 0`.
+    let d = decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', k: 0n, bKind: 'z', bValue: 0n, setter: { at: '004bd610', mnemonic: 'TEST' }, user: 'JLE' }))!;
+    assert.deepStrictEqual([d.op, d.swap, d.delta, d.signedZero, d.signed, d.unsigned], ['>', false, 0, true, undefined, undefined]);
+    d = decide(site({ text: '==', opcode: 'INT_EQUAL', k: 0n, bKind: 'z', bValue: 0n, setter: { at: '0', mnemonic: 'TEST' }, user: 'JG' }))!;
+    assert.deepStrictEqual([d.op, d.signedZero], ['<=', true]);
+    // `CMP X,0` and the constant printed first.
+    d = decide(site({ text: '==', opcode: 'INT_EQUAL', constSide: 0, fp: ['c:0', 'v:x'], k: 0n, bValue: 0n, user: 'JNLE' }))!;
+    assert.deepStrictEqual([d.op, d.swap, d.signedZero], ['<=', true, true]);
+    // `CMP dword ptr [EBP-8],EBX; JLE` against the function's zero register (Q32 00587c62).
+    d = decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', k: 0n, aKind: 'm', bKind: 'r', user: 'JLE' }))!;
+    assert.deepStrictEqual([d.op, d.signedZero], ['>', true]);
+    // Only at 32 bits: a narrow TEST under JLE is no such source.
+    assert.strictEqual(decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', size: 1, width: 1, k: 0n, bKind: 'z', bValue: 0n, user: 'JLE' })), null);
+    // Not a non-zero constant, not JL/JGE (which take the negatives apart from 0).
+    assert.strictEqual(decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', k: 1n, bValue: 1n, user: 'JLE' })), null);
+    assert.strictEqual(decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', k: 0n, bKind: 'z', bValue: 0n, user: 'JGE' })), null);
+    assert.strictEqual(decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', k: 0n, bKind: 'r', user: 'JL' })), null);
+  });
+
   it('X == 0 / X != 0 under CMP X,1; JB/JAE become unsigned X < 1 / X >= 1', () => {
     // A2Q3: `cmp byte ptr [eax+0xd], 1; jb` printed `pDVar3->nStateFlag != 0`.
     let d = decide(site({ text: '!=', opcode: 'INT_NOTEQUAL', size: 1, width: 1, k: 0n, bValue: 1n, user: 'JC' }))!;

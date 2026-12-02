@@ -37,6 +37,10 @@
  *    pointer operand that names storage is cast to `uintptr_t` against a null constant; one
  *    under an assignment, a cast or a comma copy test is left alone. The node is tagged, and
  *    `compare-signedness` checks the operand again against the final types;
+ *  - `X == 0`/`X != 0` read by a signed JLE/JG becomes `X <= 0`/`X > 0` only where X is
+ *    declared a signed 32-bit integer, so the compare is signed in C++ without a cast; any
+ *    other X is left as printed (it wants retyping, not a cast). Not in a loop's condition:
+ *    a count-down guard `for (; n; n--)` there was an up-counting loop in the source;
  *  - `X == 0`/`X != 0` becomes `X < 1`/`X >= 1` (`CMP X,1; JB/JAE`) only where X is declared
  *    unsigned: no cast is written, since a signed X would mean the type is wrong, not the
  *    compare. The node is tagged the same way;
@@ -113,6 +117,11 @@ export interface CompareFormDecision {
    * `> 0` only where X is `x & K`, K a literal below the sign bit at `width`.
    */
   masked?: boolean;
+  /**
+   * `X == 0`/`X != 0` read by a signed JLE/JG after `TEST x,x` or `CMP x,0`: written `X <= 0`/
+   * `X > 0` only where X is declared a signed 32-bit integer; never through a cast.
+   */
+  signedZero?: boolean;
   /** The flags are read by a SETcc: the compare's 0/1 is a value, not a branch. */
   set?: boolean;
   /** An equality kept as printed whose operand the instructions loaded into a register before the CMP. */
@@ -163,6 +172,9 @@ const UNSIGNED_NAMES = new Set([
   'BYTE', 'WORD', 'DWORD', 'UINT', 'ULONG', 'USHORT', 'UCHAR', 'size_t', 'uintptr_t', 'bool',
   'unsigned', 'unsigned int', 'unsigned char', 'unsigned short', 'unsigned long',
 ]);
+
+/** The signed 32-bit integer spellings, after typedef resolution where the caller has it. */
+const SIGNED_32_NAMES = new Set(['int', 'int32_t', 'long', 'INT', 'LONG', 'signed', 'signed int', 'long int', 'sdword']);
 
 const UNSIGNED_OF_WIDTH: Record<number, string> = { 1: 'uint8_t', 2: 'uint16_t', 4: 'uint32_t' };
 const SIGNED_OF_WIDTH: Record<number, string> = { 1: 'int8_t', 2: 'int16_t', 4: 'int32_t' };
@@ -510,6 +522,16 @@ export function createCompareFormTransformer(options?: PluginOptions): Transform
       for (const b of findNodesByKind(node.body, NodeKind.BinaryExpr)) {
         if (((b as BinaryExpr).operator as string) === ',') closing((b as BinaryExpr).right);
       }
+      // The comparisons in a loop's condition.
+      const loopTests = new Set<string>();
+      for (const kind of [NodeKind.WhileStmt, NodeKind.DoWhileStmt, NodeKind.ForStmt]) {
+        for (const l of findNodesByKind(node.body, kind)) {
+          const cond = (l as unknown as { condition?: ASTNode | null }).condition;
+          if (!cond) continue;
+          if (cond.kind === NodeKind.BinaryExpr) { const k = keyOf(cond as BinaryExpr); if (k) loopTests.add(k); }
+          for (const b of findNodesByKind(cond, NodeKind.BinaryExpr)) { const k = keyOf(b as BinaryExpr); if (k) loopTests.add(k); }
+        }
+      }
       const boolReturn = node.returnType.kind === NodeKind.BuiltinType
         && (node.returnType as BuiltinType).name === 'bool' && (node.returnType as BuiltinType).modifiers.length === 0;
       const inner = createTransformer({
@@ -544,6 +566,7 @@ export function createCompareFormTransformer(options?: PluginOptions): Transform
             out = pair;
           }
           if (d.keep) out = byteCompareWithOne(be, d) ?? out;
+          else if (d.signedZero) out = loopTests.has(key!) ? null : signedZeroTest(be, d, shapeOf);
           else if (d.op) out = rewrite(be, d, sizeOf(d.ord), shapeOf, enumStep, zeroEnum, commaTests.has(key!));
           if (out) rewritten++;
           const facts = withMachineFacts(out ?? be, d);
@@ -699,6 +722,26 @@ function withMachineFacts(be: BinaryExpr, d: CompareFormDecision): BinaryExpr {
   const next = { ...info, compareWidth: d.width } as NonNullable<BinaryExpr['ghidraInfo']>;
   if (signed !== undefined) next.signedJccWidth = signed;
   return updateNode(be, { ghidraInfo: next } as Partial<BinaryExpr>);
+}
+
+/**
+ * `X == 0` / `X != 0` as the signed `X <= 0` / `X > 0` its JLE/JG shows, for an X declared a
+ * signed 32-bit integer against a literal 0: the same truth for every X that is not
+ * negative, which is what Ghidra proved in printing the equality. Null for any other X.
+ */
+function signedZeroTest(be: BinaryExpr, d: CompareFormDecision, shapeOf: ExprShape): BinaryExpr | null {
+  let left = d.swap ? be.right : be.left;
+  let right = d.swap ? be.left : be.right;
+  const zero = literalOf(right);
+  if (!zero || zero.value !== 0n || zero.char) return null;
+  const s = shapeOf(left);
+  if (!s || s.stars !== 0 || !SIGNED_32_NAMES.has(s.base)) return null;
+  if (d.swap) {
+    left = { ...left, leadingTrivia: be.left.leadingTrivia, trailingTrivia: be.left.trailingTrivia };
+    right = { ...right, leadingTrivia: be.right.leadingTrivia, trailingTrivia: be.right.trailingTrivia };
+  }
+  const info = { ...(be.ghidraInfo ?? {}), originalAddress: `0x${d.address}` };
+  return updateNode(be, { operator: d.op as BinaryOperator, left, right, ghidraInfo: info } as Partial<BinaryExpr>);
 }
 
 /** The rewritten comparison, or null when a check fails. */

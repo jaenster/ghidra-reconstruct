@@ -743,3 +743,30 @@ describe('a masked equality read by a signed Jcc (004e14d0 TEST AL,3; JLE)', () 
     assert.strictEqual(out.trim(), '0');
   });
 });
+
+describe('the signed zero test of a TEST r,r read by JLE/JG', () => {
+  const site = { text: '!=', fp: ['v:n', 'c:0'] as [string, string] };
+  const d = dec({ ord: 0, ...site, op: '>', delta: 0, k: 0, signedZero: true });
+  // OBJECT_DispatchShrineServerActivate 004bd5c0: `test esi,esi; jle`, the source `n > 0`.
+  it('writes a signed 32-bit operand as X > 0 / X <= 0, with no cast', () => {
+    assert.match(run('void f(int n) { if (n != 0 && n < gnSize) g(); }', [site], [d]), /if \(n > 0 && n < gnSize\)/);
+    assert.match(run('void f(int32_t n) { if (n != 0) g(); }', [site], [d]), /if \(n > 0\)/);
+    const eq = { text: '==', fp: ['v:n', 'c:0'] as [string, string] };
+    assert.match(run('void f(LONG n) { if (n == 0) return; g(); }', [eq], [dec({ ord: 0, ...eq, op: '<=', delta: 0, k: 0, signedZero: true })]), /if \(n <= 0\)/);
+  });
+  it('swaps a constant printed first', () => {
+    const sw = { text: '!=', fp: ['c:0', 'v:n'] as [string, string] };
+    assert.match(run('void f(int n) { if (0 != n) g(); }', [sw], [dec({ ord: 0, ...sw, op: '>', swap: true, delta: 0, k: 0, signedZero: true })]), /if \(n > 0\)/);
+  });
+  it('leaves an unsigned, narrow, pointer or untyped operand as printed: no cast forces the form', () => {
+    for (const t of ['uint32_t', 'DWORD', 'unsigned int', 'uint8_t', 'short', 'char', 'void*']) {
+      const out = run(`void f(${t} n) { if (n != 0) g(); }`, [site], [d]);
+      assert.match(out, /if \(n != 0\)/, t);
+      assert.doesNotMatch(out, /\(int/, t);
+    }
+  });
+  it('leaves a loop condition alone: a count-down guard was an up-counting loop in the source', () => {
+    assert.match(run('void f(int n) { for (; n != 0; n--) g(); }', [site], [d]), /n != 0;/);
+    assert.match(run('void f(int n) { while (n != 0) { g(); n--; } }', [site], [d]), /while \(n != 0\)/);
+  });
+});
