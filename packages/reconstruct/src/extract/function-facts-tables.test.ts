@@ -41,7 +41,7 @@ describe('function facts - jump tables and zero stores', () => {
 
   it('reads which bytes the opening stores zero', () => {
     const clear = selectFacts('void f(void) {\n  r.left = 0;\n}', '006b7f70', parsed.rows.get('006b7f70')!, false);
-    assert.deepStrictEqual(clear.zeroStores, [{ name: 'nViewportLeft', offset: -0x14, size: 16, zero: [[0, 8]], other: [[12, 16]] }]);
+    assert.deepStrictEqual(clear.zeroStores, [{ name: 'nViewportLeft', offset: -0x14, size: 16, zero: [[0, 8]], other: [[12, 16]], head: 'register' }]);
     const wheel = selectFacts('int f(void) {\n  sMsg.uMsg = 0;\n}', '00500b50', parsed.rows.get('00500b50')!, false);
     assert.deepStrictEqual(wheel.zeroStores, [{ name: 'sMsg', offset: -0x24, size: 32, zero: [[4, 12]], other: [[0, 4]] }]);
   });
@@ -75,7 +75,7 @@ describe('function facts - jump tables and zero stores', () => {
       + '15,-,MOV,m,r:DL,-,-b:w,-7,1:r:DL,-;1e,-,LEA,r:EAX,m,EAX,-c:a,-8,-,-';
     const parsed = parseFunctionFacts(`P\tGame.exe:2095\nF\t0053c190\tself\t-\t0\t1\nZ\t0053c190\t${row}\nD\t`);
     const facts = selectFacts('void f(void) {\n  aPacket.dwUnitGUID = dwUnitGUID;\n}', '0053c190', parsed.rows.get('0053c190')!, false);
-    assert.deepStrictEqual(facts.zeroStores, [{ name: 'aPacket', offset: -0xc, size: 8, zero: [[0, 8]], other: [] }]);
+    assert.deepStrictEqual(facts.zeroStores, [{ name: 'aPacket', offset: -0xc, size: 8, zero: [[0, 8]], other: [], head: 'register' }]);
   });
 
   it('prints the J and Z rows from the script', () => {

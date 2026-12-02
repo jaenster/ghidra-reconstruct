@@ -18,6 +18,10 @@
  *   rezero  the bytes of `zero` stored zero again before the first read of the local, call or
  *           block entry, past an address-take that ended the opening run: a zero store the
  *           source wrote after the clear, which the compiler kept
+ *   head    how the opening run zeroes the local's first byte: `register` (a store of a register
+ *           holding zero), `fill` (inside a rep stos or memset) or `immediate` (`mov [s], 0`);
+ *           absent when it does not zero it. A whole-object `memset` clears the first dword
+ *           with the rest; `T s = {0};` stores the first member on its own as an immediate
  *
  * The opening run is every store to the local, in address order, up to the first instruction
  * that reads it, takes its address for anything but a zeroing fill, or writes it in place
@@ -52,6 +56,11 @@ export interface ZeroStoreLocal {
    * which is 0). Absent when there are none.
    */
   rezero?: [number, number][];
+  /**
+   * How the opening run zeroes byte 0 of the local: from a zero register, inside a fill, or
+   * as an immediate. Absent when the run does not zero it.
+   */
+  head?: 'register' | 'fill' | 'immediate';
 }
 
 export type ZeroStoreFacts = ZeroStoreLocal[];
@@ -373,15 +382,18 @@ export function zeroStoresFromTrace(trace: ZeroStoreTrace): ZeroStoreFacts {
   const zero = locals.map(() => new Set<number>());
   const other = locals.map(() => new Set<number>());
   const rezero = locals.map(() => new Set<number>());
+  const head = locals.map((): ZeroStoreLocal['head'] => undefined);
   // open: the opening run; tail: the run ended where the local's address was taken, and its
   // later stores are still read for `rezero` up to the first read, call or block entry; done.
   const state = locals.map((): 'open' | 'tail' | 'done' => 'open');
-  const mark = (k: number, from: number, to: number, isZero: (byte: number) => boolean) => {
+  const mark = (k: number, from: number, to: number, isZero: (byte: number) => boolean, how: NonNullable<ZeroStoreLocal['head']>) => {
     const l = locals[k];
     for (let b = Math.max(from, l.offset); b < Math.min(to, l.offset + l.size); b++) {
       const rb = b - l.offset;
       if (zero[k].has(rb) || other[k].has(rb)) continue;
-      (isZero(b - from) ? zero[k] : other[k]).add(rb);
+      const z = isZero(b - from);
+      (z ? zero[k] : other[k]).add(rb);
+      if (z && rb === 0) head[k] = how;
     }
   };
   /** A zero store to bytes the opening run already zeroed: a store the source made itself. */
@@ -396,7 +408,7 @@ export function zeroStoresFromTrace(trace: ZeroStoreTrace): ZeroStoreFacts {
     const fill = fills.get(i.at);
     if (fill) {
       locals.forEach((_, k) => {
-        if (state[k] === 'open') mark(k, fill.offset, fill.offset + fill.length, () => true);
+        if (state[k] === 'open') mark(k, fill.offset, fill.offset + fill.length, () => true, 'fill');
         else if (state[k] === 'tail') state[k] = 'done';
       });
       return;
@@ -405,6 +417,7 @@ export function zeroStoresFromTrace(trace: ZeroStoreTrace): ZeroStoreFacts {
     // The stored value, byte by byte: a constant, or a register the block knows.
     let value: number | undefined;
     const v = i.store?.value;
+    const how = v && 'reg' in v ? 'register' : 'immediate';
     if (v && 'imm' in v) value = v.imm;
     else if (v && 'reg' in v) {
       const p = PARTS[v.reg];
@@ -424,7 +437,7 @@ export function zeroStoresFromTrace(trace: ZeroStoreTrace): ZeroStoreFacts {
         // A store writes a value, not bytes: `cb = 0x44` is no zero store, whatever its upper bytes hold.
         const zeroValue = value !== undefined && value % 2 ** (8 * i.store!.size) === 0;
         if (zeroValue) markRezero(k, ref.offset, end);
-        if (state[k] === 'open') mark(k, ref.offset, end, () => zeroValue);
+        if (state[k] === 'open') mark(k, ref.offset, end, () => zeroValue, how);
       });
     }
   });
@@ -441,6 +454,7 @@ export function zeroStoresFromTrace(trace: ZeroStoreTrace): ZeroStoreFacts {
   return locals.map((l, k) => ({
     ...l, zero: ranges(zero[k]), other: ranges(other[k]),
     ...(rezero[k].size > 0 ? { rezero: ranges(rezero[k]) } : {}),
+    ...(head[k] ? { head: head[k] } : {}),
   }));
 }
 

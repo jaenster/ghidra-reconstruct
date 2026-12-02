@@ -105,13 +105,13 @@ describe('zero stores - the opening stores of a struct local, from the instructi
   });
 
   it('stops at the lea that hands the local to a call (ClearScreen)', () => {
-    assert.deepStrictEqual(parseZeroStoreRow(clearScreen), [{ name: 'nViewportLeft', offset: -0x14, size: 16, zero: [[0, 8]], other: [[12, 16]] }]);
+    assert.deepStrictEqual(parseZeroStoreRow(clearScreen), [{ name: 'nViewportLeft', offset: -0x14, size: 16, zero: [[0, 8]], other: [[12, 16]], head: 'register' }]);
   });
 
   it('counts a memset of the local and places [EBP + d] without stack references (FILETOOLS)', () => {
     assert.deepStrictEqual(parseZeroStoreRow(fileTools), [
       { name: 'startupInfo', offset: -0x1085c, size: 0x44, zero: [[4, 0x44]], other: [[0, 4]] },
-      { name: 'processInfo', offset: -0x10818, size: 16, zero: [[0, 16]], other: [] },
+      { name: 'processInfo', offset: -0x10818, size: 16, zero: [[0, 16]], other: [], head: 'register' },
     ]);
   });
 
@@ -125,7 +125,7 @@ describe('zero stores - the opening stores of a struct local, from the instructi
       '1a,-,STOSD.REP,m,r:EAX,ECX|EDI,-,-,-,-',
       '1c,-,MOV,m,i:5,-,-24:w,-20,4:c:5,-',
     ]);
-    assert.deepStrictEqual(parseZeroStoreRow(t), [{ name: 's', offset: -0x24, size: 32, zero: [[0, 32]], other: [] }]);
+    assert.deepStrictEqual(parseZeroStoreRow(t), [{ name: 's', offset: -0x24, size: 32, zero: [[0, 32]], other: [], head: 'fill' }]);
   });
 
   it('forgets a zero register written since, or across a block entry', () => {
@@ -139,7 +139,7 @@ describe('zero stores - the opening stores of a struct local, from the instructi
       '5,-,MOV,m,r:AL,-,-8:w,-4,1:r:AL,-',
       '8,-,MOV,m,r:AH,-,-7:w,-3,1:r:AH,-',
     ]);
-    assert.deepStrictEqual(parseZeroStoreRow(t), [{ name: 's', offset: -8, size: 4, zero: [[0, 1]], other: [[1, 2]] }]);
+    assert.deepStrictEqual(parseZeroStoreRow(t), [{ name: 's', offset: -8, size: 4, zero: [[0, 1]], other: [[1, 2]], head: 'register' }]);
   });
 
   it('does not count a fill whose count or value is unknown, and its lea ends the run', () => {
@@ -155,7 +155,7 @@ describe('zero stores - the opening stores of a struct local, from the instructi
   });
 
   it('records a zero store the source makes again after the clear (SlowTarget)', () => {
-    assert.deepStrictEqual(parseZeroStoreRow(slowTarget), [{ name: 'sStateArg', offset: -0x28, size: 0x24, zero: [[0, 32]], other: [], rezero: [[8, 12]] }]);
+    assert.deepStrictEqual(parseZeroStoreRow(slowTarget), [{ name: 'sStateArg', offset: -0x28, size: 0x24, zero: [[0, 32]], other: [], rezero: [[8, 12]], head: 'register' }]);
     // Not past a read of the local, a call or a block entry.
     assert.strictEqual(parseZeroStoreRow(slowTarget.replace('e3,-,MOV,m,r:EBX,-,-24:w,-20,4:r:EBX,-', 'e3,-,MOV,r:EBX,m,EBX,-24:r,-20,-,-'))[0].rezero, undefined);
     assert.strictEqual(parseZeroStoreRow(slowTarget.replace('e3,-,MOV', 'e3,e,MOV'))[0].rezero, undefined);
@@ -164,6 +164,26 @@ describe('zero stores - the opening stores of a struct local, from the instructi
   it('records no rezero where every zero store is the first to its bytes', () => {
     assert.strictEqual(parseZeroStoreRow(mouseWheel)[0].rezero, undefined);
     assert.strictEqual(parseZeroStoreRow(clearScreen)[0].rezero, undefined);
+  });
+
+  // Skills_SrvDoFunc_057_IronGolem 005c5250 clears its argument with a whole-object memset:
+  // the first dword takes the zero register with the rest. `T s = {0};` stores the first
+  // member on its own, as an immediate (AUTOMAP_LoadLayerFromFile).
+  it('records how the opening run zeroes the first byte', () => {
+    const cleared = (first: string) => row('s,-14,10', 1, [
+      '0,-,PUSH,r:EBP,-,ESP,-,-,-,-',
+      '1,-,MOV,r:EBP,r:ESP,EBP,-,-,-,-',
+      '3,-,XOR,r:EAX,r:EAX,EAX,-,-,-,-',
+      first,
+      '8,-,MOV,m,r:EAX,-,-10:w,-c,4:r:EAX,-',
+      'b,-,MOV,m,r:EAX,-,-c:w,-8,4:r:EAX,-',
+      'e,-,MOV,m,r:EAX,-,-8:w,-4,4:r:EAX,-',
+    ]);
+    assert.strictEqual(parseZeroStoreRow(cleared('5,-,MOV,m,r:EAX,-,-14:w,-10,4:r:EAX,-'))[0].head, 'register');
+    assert.strictEqual(parseZeroStoreRow(cleared('5,-,MOV,m,i:0,-,-14:w,-10,4:c:0,-'))[0].head, 'immediate');
+    // A first byte stored anything but zero has no head.
+    assert.strictEqual(parseZeroStoreRow(cleared('5,-,MOV,m,i:7,-,-14:w,-10,4:c:7,-'))[0].head, undefined);
+    assert.strictEqual(parseZeroStoreRow(mouseWheel)[0].head, undefined);
   });
 
   it('rejects a malformed row', () => {

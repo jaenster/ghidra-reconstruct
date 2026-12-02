@@ -88,6 +88,8 @@ export interface AggregateZeroInitOptions extends PluginOptions {
     name: string; size: number; zero: ReadonlyArray<readonly [number, number]>;
     /** Bytes the original stores zero to again after the clear: the source's own zero stores. */
     rezero?: ReadonlyArray<readonly [number, number]>;
+    /** How the original's opening run zeroes the local's first byte. */
+    head?: 'register' | 'fill' | 'immediate';
   }>;
 }
 
@@ -496,7 +498,11 @@ function createAggregateZeroInitTransformer(options: AggregateZeroInitOptions = 
     const keptStmts = [...kept].map(i => block.statements[i]);
     const headOverwritten = !!head && (keptStmts.some(coversHead) || stretch.some(st => st.index >= runEnd && !drop.has(st.index) && st.from <= head[0] && st.to >= head[1])
       || block.statements.some((st, i) => i >= Math.max(runEnd, k) && coversHead(st)));
-    const whole = headZeroed && headOverwritten;
+    // The first dword cleared from the zero register with the rest, or inside one fill, is a
+    // whole-object memset; `{0}` stores the first member on its own as an immediate
+    // (Skills_SrvDoFunc_057_IronGolem 005c5250 against AUTOMAP_LoadLayerFromFile).
+    const clearedWithRest = facts0?.head === 'register' || facts0?.head === 'fill';
+    const whole = headZeroed && (headOverwritten || clearedWithRest);
     if (!whole && !listable) return null;
 
     // Rebuild: the declaration moves to the run, initialised; the run goes.

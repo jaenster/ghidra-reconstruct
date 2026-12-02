@@ -283,6 +283,20 @@ describe('aggregateZeroInitPlugin', () => {
     assert.ok(!/memset/.test(out), out);
   });
 
+  // Skills_SrvDoFunc_057_IronGolem 005c5250: the first dword takes the zero register with
+  // the rest, as a whole-object memset clears it; `{0}` stores it on its own as an immediate
+  // (AUTOMAP_LoadLayerFromFile).
+  it('clears the whole object with memset where the original zeroes the first dword from the zero register', () => {
+    const code = 'void f(int x) { D2Triple s; s.a = 0; s.b = 0; s.c = x; g(&s); }';
+    const reg = run(code, { zeroStores: [{ name: 's', size: 12, zero: [[0, 12]], head: 'register' }] });
+    assert.match(reg, /D2Triple s; memset\(&s, 0, sizeof\(s\)\); s\.c = x; g\(&s\);/);
+    const fill = run(code, { zeroStores: [{ name: 's', size: 12, zero: [[0, 12]], head: 'fill' }] });
+    assert.match(fill, /D2Triple s; memset\(&s, 0, sizeof\(s\)\); s\.c = x; g\(&s\);/);
+    const imm = run(code, { zeroStores: [{ name: 's', size: 12, zero: [[0, 12]], head: 'immediate' }] });
+    assert.match(imm, /D2Triple s = \{ ?0 ?\}; s\.c = x; g\(&s\);/);
+    assert.ok(!/memset/.test(imm), imm);
+  });
+
   // PLAYER_SendInventoryFullMessage 00549a60: the array-fill pass wrote the zeroed arrays as memsets.
   it('takes a memset of a member array for its zero stores', () => {
     const out = run('void f(int x) { D2Arr s; s.n = x; memset(s.aw, 0, 2 * sizeof(s.aw[0])); g(&s); }',
